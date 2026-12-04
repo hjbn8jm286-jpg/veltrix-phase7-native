@@ -882,5 +882,71 @@ pub fn vfs_path_is_fed_private(path: &[u8]) -> bool {
     p == b"/data/fed" || (p.len() > 10 && &p[..10] == b"/data/fed/")
 }
 
+// ---- SYMBIOSIS Native AURUM IV System Service ("veltrix.aurum") ----
+pub const AURUM_SVC_NAME: &str = "veltrix.aurum";
+
+pub const AURUM_OP_STATUS: u64 = 1;         // [] -> AurumStatus (40B)
+pub const AURUM_OP_CLAIM_OWNER: u64 = 2;    // one-time owner bootstrap (v_shell or authorized u_aurum)
+pub const AURUM_OP_AUTHORIZE_PID: u64 = 3;  // data[0..4]=pid (OWNER) -> E_OK
+pub const AURUM_OP_INIT_ID: u64 = 4;        // SHM(RW: "v_id|display_name" -> identity card)
+pub const AURUM_OP_BIND: u64 = 5;           // SHM(RW: "peer_vid|peer_name|peer_ed_b64|peer_hpke_b64|domain_or_dash")
+pub const AURUM_OP_UNBIND: u64 = 6;         // SHM(RW: "" -> retired domain summary)
+pub const AURUM_OP_DOMAIN_ALIAS: u64 = 7;   // SHM(RW: "alias" -> updated domain info)
+pub const AURUM_OP_SEAL_MSG: u64 = 8;       // SHM(RW: "kind|plaintext" -> "AURUM1|..." envelope)
+pub const AURUM_OP_OPEN_MSG: u64 = 9;       // SHM(RW: "AURUM1|..." -> verified decrypted record)
+pub const AURUM_OP_INBOX_LIST: u64 = 10;    // SHM(RW: "kind_filter" -> decrypted inbox lines)
+pub const AURUM_OP_MEMORY_ADD: u64 = 11;    // SHM(RW: "title|body" -> memory entry id)
+pub const AURUM_OP_MEMORY_LIST: u64 = 12;   // SHM(RW: "" -> memory entries + exportable text)
+pub const AURUM_OP_BOOK_STATUS: u64 = 13;   // SHM(RW: "" -> 1-year LIBER MEMORIAE lock status)
+pub const AURUM_OP_NET_SEND: u64 = 14;      // SHM(RW: "ip:port|kind|plaintext" -> sent envelope & bytes)
+pub const AURUM_OP_NET_RECV: u64 = 15;      // SHM(RW: "listen_port|timeout_ms" -> verified received payload)
+pub const AURUM_OP_DIAGNOSTICS: u64 = 16;   // SHM(RW: "" -> full security & persistence posture)
+
+pub const AURUM_SHM_MAX: usize = 16384;
+
+/// Inline 40-byte status returned by `AURUM_OP_STATUS` (fits in 48B `IpcMsg.data`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AurumStatus {
+    pub initialized: u32,
+    pub bound: u32,
+    pub msg_count: u32,
+    pub letter_count: u32,
+    pub memory_count: u32,
+    pub auth_denies: u32,
+    pub vault_persisted: u32,
+    pub hpke_seals: u32,
+    pub hpke_opens: u32,
+    pub retired_domains: u32,
+}
+
+impl AurumStatus {
+    pub const SIZE: usize = core::mem::size_of::<Self>();
+    pub const fn empty() -> Self {
+        Self {
+            initialized: 0,
+            bound: 0,
+            msg_count: 0,
+            letter_count: 0,
+            memory_count: 0,
+            auth_denies: 0,
+            vault_persisted: 0,
+            hpke_seals: 0,
+            hpke_opens: 0,
+            retired_domains: 0,
+        }
+    }
+}
+
+/// True when a VFS path targets the private `/data/aurum` namespace (owned exclusively by `"veltrix.aurum"`).
+pub fn vfs_path_is_aurum_private(path: &[u8]) -> bool {
+    let p = if path.len() > 1 && path[path.len() - 1] == b'/' {
+        &path[..path.len() - 1]
+    } else {
+        path
+    };
+    p == b"/data/aurum" || (p.len() > 12 && &p[..12] == b"/data/aurum/")
+}
+
 
 

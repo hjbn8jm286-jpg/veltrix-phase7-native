@@ -3297,6 +3297,138 @@ fn cmd_vmail(vfs_ep: u32, init_ep: u32, arg: &[u8]) {
     let _ = cap_close(ep);
 }
 
+fn cmd_aurum(arg: &[u8]) {
+    let Some(ep) = wait_for_service(AURUM_SVC_NAME, 1000) else {
+        print("aurum: service veltrix.aurum unavailable\n");
+        return;
+    };
+    let _ = aurum_claim_owner(ep);
+    let (sub, rest) = split_first(arg);
+    let mut resp = [0u8; 4096];
+
+    match sub {
+        b"" | b"status" => {
+            match aurum_status(ep) {
+                Ok(st) => {
+                    print("aurum: init=");
+                    print_u64(st.initialized as u64);
+                    print(" bound=");
+                    print_u64(st.bound as u64);
+                    print(" msgs=");
+                    print_u64(st.msg_count as u64);
+                    print(" letters=");
+                    print_u64(st.letter_count as u64);
+                    print(" memories=");
+                    print_u64(st.memory_count as u64);
+                    print(" seals=");
+                    print_u64(st.hpke_seals as u64);
+                    print(" opens=");
+                    print_u64(st.hpke_opens as u64);
+                    print(" vault=");
+                    print_u64(st.vault_persisted as u64);
+                    print(" denies=");
+                    print_u64(st.auth_denies as u64);
+                    print(" retired=");
+                    print_u64(st.retired_domains as u64);
+                    print("\n");
+                }
+                Err(e) => {
+                    print("aurum: status err=");
+                    print_i64(e);
+                    print("\n");
+                }
+            }
+        }
+        b"init" => {
+            match aurum_call_shm(ep, AURUM_OP_INIT_ID, rest, &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: init err="); print_i64(e); print("\n"); }
+            }
+        }
+        b"bind" => {
+            match aurum_call_shm(ep, AURUM_OP_BIND, rest, &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: bind err="); print_i64(e); print("\n"); }
+            }
+        }
+        b"unbind" => {
+            match aurum_call_shm(ep, AURUM_OP_UNBIND, b"", &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: unbind err="); print_i64(e); print("\n"); }
+            }
+        }
+        b"alias" => {
+            match aurum_call_shm(ep, AURUM_OP_DOMAIN_ALIAS, rest, &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: alias err="); print_i64(e); print("\n"); }
+            }
+        }
+        b"seal" => {
+            match aurum_call_shm(ep, AURUM_OP_SEAL_MSG, rest, &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: seal err="); print_i64(e); print("\n"); }
+            }
+        }
+        b"open" => {
+            match aurum_call_shm(ep, AURUM_OP_OPEN_MSG, rest, &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: open err="); print_i64(e); print("\n"); }
+            }
+        }
+        b"inbox" => {
+            match aurum_call_shm(ep, AURUM_OP_INBOX_LIST, rest, &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: inbox err="); print_i64(e); print("\n"); }
+            }
+        }
+        b"mem-add" => {
+            match aurum_call_shm(ep, AURUM_OP_MEMORY_ADD, rest, &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: mem-add err="); print_i64(e); print("\n"); }
+            }
+        }
+        b"mem-list" => {
+            match aurum_call_shm(ep, AURUM_OP_MEMORY_LIST, b"", &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: mem-list err="); print_i64(e); print("\n"); }
+            }
+        }
+        b"book" => {
+            match aurum_call_shm(ep, AURUM_OP_BOOK_STATUS, b"", &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: book err="); print_i64(e); print("\n"); }
+            }
+        }
+        b"net-send" => {
+            match aurum_call_shm(ep, AURUM_OP_NET_SEND, rest, &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: net-send err="); print_i64(e); print("\n"); }
+            }
+        }
+        b"net-recv" => {
+            match aurum_call_shm(ep, AURUM_OP_NET_RECV, rest, &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: net-recv err="); print_i64(e); print("\n"); }
+            }
+        }
+        b"diag" => {
+            match aurum_call_shm(ep, AURUM_OP_DIAGNOSTICS, b"", &mut resp) {
+                Ok(n) => { print_bytes(&resp[..n]); print("\n"); }
+                Err(e) => { print("aurum: diag err="); print_i64(e); print("\n"); }
+            }
+        }
+        _ => {
+            print("usage: aurum <status|init|bind|unbind|alias|seal|open|inbox|mem-add|mem-list|book|net-send|net-recv|diag>\n");
+        }
+    }
+    let _ = cap_close(ep);
+}
+
+fn cmd_apps(vfs_ep: u32) {
+    print("VOS Native Registered Apps:\n");
+    cmd_cat(vfs_ep, b"/boot/apps/aurum.json");
+}
+
 fn execute_line(
     vfs_ep: u32,
     init_ep: u32,
@@ -3315,6 +3447,8 @@ fn execute_line(
         b"mem" => cmd_mem(),
         b"ps" => cmd_ps(),
         b"services" => cmd_services(),
+        b"apps" => cmd_apps(vfs_ep),
+        b"aurum" => cmd_aurum(arg),
         b"vmail" => cmd_vmail(vfs_ep, init_ep, arg),
         b"ls" => cmd_ls(vfs_ep, arg),
         b"cat" => cmd_cat(vfs_ep, arg),

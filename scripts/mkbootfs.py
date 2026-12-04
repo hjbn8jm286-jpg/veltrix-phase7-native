@@ -68,7 +68,12 @@ def build_bootfs(root: Path, out_img: Path) -> None:
     entries.append((
         "/boot/config.txt",
         FLAG_FILE,
-        b"init=/bin/v_init\nshell=/bin/v_shell\nservices=svc_kv,svc_echo,svc_log,svc_net,svc_vmail\nmax_restarts=3\n",
+        b"init=/bin/v_init\nshell=/bin/v_shell\nservices=svc_kv,svc_echo,svc_log,svc_net,svc_vmail,svc_federation,svc_aurum\nmax_restarts=3\n",
+    ))
+    entries.append((
+        "/boot/apps/aurum.json",
+        FLAG_FILE,
+        b'{"id":"aurum-iv","name":"AURUM IV","version":"0.8.0-symbiosis","arch":"aarch64","runtime":"native-cli","service":"veltrix.aurum","exec":"/bin/u_aurum","data_dir":"/data/aurum","caps":["svc.lookup","vfs.private.aurum","net.udp"],"production_clearance":false}\n',
     ))
 
     # Adversarial malformed ELFs for F03 V-Loader rejection tests
@@ -114,6 +119,9 @@ def build_bootfs(root: Path, out_img: Path) -> None:
         "u_vlens_entity_probe",
         "svc_federation",
         "u_fed_agent",
+        "svc_aurum",
+        "u_aurum",
+        "u_aurum_evil",
     ]
     for name in ext_bins:
         p = bin_dir / name

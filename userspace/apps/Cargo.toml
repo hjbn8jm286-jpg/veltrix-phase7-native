@@ -189,3 +189,12 @@ path = "src/u_vlens_entity_probe.rs"
 [[bin]]
 name = "u_fed_agent"
 path = "src/u_fed_agent.rs"
+
+# ---- SYMBIOSIS AURUM IV Native EL0 CLI & Adversarial Isolation Probe ----
+[[bin]]
+name = "u_aurum"
+path = "src/u_aurum.rs"
+
+[[bin]]
+name = "u_aurum_evil"
+path = "src/u_aurum_evil.rs"

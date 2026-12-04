@@ -31,3 +31,7 @@ path = "src/svc_vmail_net.rs"
 name = "svc_federation"
 path = "src/svc_federation.rs"
 
+[[bin]]
+name = "svc_aurum"
+path = "src/svc_aurum.rs"
+

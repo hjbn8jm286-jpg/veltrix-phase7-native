@@ -1,0 +1,30 @@
+[PASS] A1: Node A booted svc_aurum EL0 service 
+[PASS] A2: Node A V-Shell ready 
+[PASS] A3: Node B booted svc_aurum EL0 service 
+[PASS] A4: Node B V-Shell ready 
+[PASS] C1: VOS native app registry lists AURUM IV 
+[PASS] C2: Standalone EL0 CLI /bin/u_aurum ran & exited cleanly 
+[PASS] N1: Node A VirtIO-Net configured 10.9.0.1 
+[PASS] N2: Node B VirtIO-Net configured 10.9.0.2 
+[PASS] N3: Node A <-> Node B VirtIO-Net L2/ARP/ICMP live 
+[PASS] D1: Node A VirtIO-RNG Ed25519+HPKE identity generated 
+[PASS] D2: Node B VirtIO-RNG Ed25519+HPKE identity generated 
+[PASS] D3: Node A unique 1:1 bind + AURUM DOMAIN created 
+[PASS] D4: Node B unique 1:1 bind joined same AURUM DOMAIN 
+[PASS] D5: Mutual Safety Numbers identical across both VOS nodes safety=75425F6BD3611B8B65323A81 domain=aurum://8508ed1aad5340cfcd2efd5903842235
+[PASS] D6: Second peer bind rejected (strict 1:1 invariant) 
+[PASS] D7: Real unauthorized EL0 process /bin/u_aurum_evil hard-denied (5/5 E_PERM) 
+[PASS] E1: Node A sealed & transmitted HPKE+Ed25519 chat over VirtIO-Net 
+[PASS] E2: Node B received, verified Ed25519, & HPKE-decrypted chat 
+[PASS] F1: Node A sealed & transmitted V-Mail Private letter 
+[PASS] F2: Node B verified & decrypted V-Mail Private letter 
+[PASS] E3: L2 Wire Tap confirms ZERO plaintext on network frames=10, wire_bytes=1196
+[PASS] F3: `/data/aurum` completely hidden from non-owner `ls /data` 
+[PASS] M1: Node B persisted private Memory entry to encrypted V-Vault 
+[PASS] M2: LIBER MEMORIAE 1-year gate enforced & personal export unrestricted 
+[PASS] G1: Node B cold rebooted & svc_aurum reloaded 
+[PASS] G2: Node B V-Shell ready after reboot 
+[PASS] G3: Identity, unique bind & AURUM DOMAIN restored after reboot 
+[PASS] G4: Decrypted Chat history restored from V-Vault after reboot 
+[PASS] G5: V-Mail Private letter restored from V-Vault after reboot 
+[PASS] G6: Private Memory entry restored from V-Vault after reboot 
