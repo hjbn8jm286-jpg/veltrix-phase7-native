@@ -27,7 +27,7 @@ fn fill(len: usize) {
 }
 
 fn buf_ptr() -> *mut u8 {
-    unsafe { BUF.as_mut_ptr() }
+    core::ptr::addr_of_mut!(BUF).cast::<u8>()
 }
 
 #[no_mangle]

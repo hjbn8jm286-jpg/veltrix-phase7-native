@@ -8,9 +8,9 @@
 mod awakening_tests;
 #[cfg(feature = "foundation")]
 mod foundation_tests;
-#[cfg(feature = "life")]
+#[cfg(all(feature = "life", not(feature = "interactive")))]
 mod life_tests;
-#[cfg(feature = "nexus")]
+#[cfg(all(feature = "nexus", not(feature = "interactive")))]
 mod nexus_tests;
 
 use core::fmt::Write;

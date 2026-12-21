@@ -78,7 +78,6 @@ struct Sock {
     owner: u32,
     proto: u8,
     state: u8,
-    local_ip: [u8; 4],
     local_port: u16,
     peer_ip: [u8; 4],
     peer_port: u16,
@@ -115,7 +114,6 @@ impl Sock {
             owner: 0,
             proto: 0,
             state: 0,
-            local_ip: [0; 4],
             local_port: 0,
             peer_ip: [0; 4],
             peer_port: 0,
@@ -268,12 +266,14 @@ struct Nf {
 }
 
 impl Nf {
-    const fn new() -> Self {
+    // Inactive slots may start with zero field values. Each allocator sets
+    // handles, windows and sentinel indices when activating a slot.
+    const fn bss_image() -> Self {
         Self {
-            socks: [Sock::empty(); NF_SOCKS],
-            waiters: [Waiter::empty(); NF_WAITERS],
-            arp_pend: [ArpPend::empty(); NF_ARP_PEND],
-            http: HttpState::empty(),
+            socks: [Sock { peer_wnd: 0, ..Sock::empty() }; NF_SOCKS],
+            waiters: [Waiter { sock: 0, shm: 0, ..Waiter::empty() }; NF_WAITERS],
+            arp_pend: [ArpPend { waiter_idx: 0, ..ArpPend::empty() }; NF_ARP_PEND],
+            http: HttpState { sock: 0, waiter: 0, ..HttpState::empty() },
             inj: [Inj::empty(); NF_INJ],
             inj_head: 0,
             inj_n: 0,
@@ -286,20 +286,21 @@ impl Nf {
     }
 }
 
-// Uninitialized on purpose: this object is ~200 KiB and must live in .bss.
-// The ELF loader zero-fills bytes past p_filesz, so next_gen == 0 means "not yet latched".
-#[link_section = ".bss"]
-static mut NF: core::mem::MaybeUninit<Nf> = core::mem::MaybeUninit::uninit();
+fn take_network_state() -> Option<&'static mut Nf> {
+    use core::sync::atomic::{AtomicBool, Ordering};
 
-fn nf() -> &'static mut Nf {
-    unsafe {
-        let p = NF.assume_init_mut();
-        if p.next_gen == 0 {
-            p.next_gen = 1;
-            p.eph = 49152;
-        }
-        p
+    #[link_section = ".bss"]
+    static mut NETWORK_STATE: Nf = Nf::bss_image();
+    static TAKEN: AtomicBool = AtomicBool::new(false);
+    if TAKEN.swap(true, Ordering::AcqRel) {
+        return None;
     }
+    // SAFETY: the typed static has a valid const initializer. Only this call
+    // wins the permanent take flag. All later accesses borrow its result.
+    let state = unsafe { &mut *core::ptr::addr_of_mut!(NETWORK_STATE) };
+    state.next_gen = 1;
+    state.eph = 49152;
+    Some(state)
 }
 
 fn handle_of(slot: usize, gen: u32) -> u64 {
@@ -1766,12 +1767,7 @@ impl Nf {
     }
 }
 
-#[inline(never)]
-fn nf_pump(stack: &mut NetStack) -> usize {
-    nf().pump(stack)
-}
-
-fn nf_selftest_bad_packet(stack: &mut NetStack) {
+fn nf_selftest_bad_packet(nf: &mut Nf, stack: &mut NetStack) {
     let mut ip = [0u8; 48];
     ip[0] = 0x45;
     ip[2..4].copy_from_slice(&28u16.to_be_bytes());
@@ -1786,9 +1782,9 @@ fn nf_selftest_bad_packet(stack: &mut NetStack) {
     ip[24..26].copy_from_slice(&8u16.to_be_bytes());
     ip[26] = 0xab;
     ip[27] = 0xcd;
-    let before = nf().stats.bad_packets;
-    nf().input_l4(stack, [10, 9, 0, 9], stack.ip, IP_PROTO_UDP, &ip[20..28]);
-    if nf().stats.bad_packets > before {
+    let before = nf.stats.bad_packets;
+    nf.input_l4(stack, [10, 9, 0, 9], stack.ip, IP_PROTO_UDP, &ip[20..28]);
+    if nf.stats.bad_packets > before {
         print("[svc:net] PASS drop_bad_checksum\n");
     } else {
         print("[svc:net] FAIL drop_bad_checksum\n");
@@ -1800,9 +1796,8 @@ fn take_handle(nf: &Nf, idx: usize) -> u64 {
 }
 
 #[inline(never)]
-fn nf_dispatch(stack: &mut NetStack, req: &IpcMsg, reply_cap: u32) {
+fn nf_dispatch(nf: &mut Nf, stack: &mut NetStack, req: &IpcMsg, reply_cap: u32) {
     let owner = req.sender_pid;
-    let nf = nf();
     let res = nf.dispatch_inner(stack, owner, req, reply_cap);
     if let Err(e) = res {
         // SHM caps are closed inside dispatch_inner. Replying here is the only response.

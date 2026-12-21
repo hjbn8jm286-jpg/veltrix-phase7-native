@@ -15,8 +15,10 @@ use crate::foundation_tests::{spawn_disk_elf, ELF_SVC_VFS, ELF_V_INIT};
 use veltrix_abi::*;
 use veltrix_nexus::{
     grant_block_device, grant_console_authority, grant_net_device, grant_proc_authority,
-    grant_service_authority, shm_live_counts,
+    grant_service_authority,
 };
+#[cfg(not(feature = "interactive"))]
+use veltrix_nexus::shm_live_counts;
 use veltrix_pmm::PhysAllocator;
 use veltrix_sched::{kill_process, poll_process_exit, reap_dead, sleep_ms, spawn_user_elf};
 use veltrix_uart;
@@ -359,6 +361,7 @@ pub fn run_awakening_suite() -> bool {
     }
 }
 
+#[cfg(not(feature = "interactive"))]
 fn print_u64(v: u64) {
     if v == 0 {
         veltrix_uart::print("0");

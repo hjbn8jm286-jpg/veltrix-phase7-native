@@ -29,28 +29,30 @@ import urllib.request
 from pathlib import Path
 
 VOS_ROOT = Path(__file__).resolve().parent.parent
-FED_ROOT = Path(os.environ.get(
-    "VF_FED_ROOT",
-    str(VOS_ROOT.parent / "veltrix-federation"
-        if (VOS_ROOT.parent / "veltrix-federation").is_dir()
-        else "/Users/dangzihao/Veltrix-Phase61/veltrix-federation-phase61"),
-))
-NATS_BIN = Path("/Users/dangzihao/.local/bin/nats-server")
+FED_ROOT = Path(os.environ.get("VF_FED_ROOT", next(
+    (d for d in (VOS_ROOT.parent / "veltrix-federation", VOS_ROOT.parent / "veltrix-foedus",
+                 Path.home() / "Veltrix-Phase61/veltrix-federation-phase61") if d.is_dir()),
+    VOS_ROOT.parent / "veltrix-foedus",
+)))
+NATS_BIN = Path(os.environ.get("VF_NATS_BIN") or shutil.which("nats-server") or
+                Path.home() / ".local/bin/nats-server")
 SIDECAR_BIN = FED_ROOT / "vault-sidecar/target/release/vault-sidecar"
-TLS_GW_BIN = VOS_ROOT / "target/aarch64-apple-darwin/release/examples/tls13_gateway"
+TLS_GW_BIN = Path(os.environ.get(
+    "VELTRIX_TLS_GATEWAY", VOS_ROOT / "target/aarch64-apple-darwin/release/examples/tls13_gateway",
+))
+QEMU_ROOT = Path.home() / "Veltrix-Native-tools/cellar/qemu/11.1.3"
+QEMU_BIN = os.environ.get("VELTRIX_QEMU") or shutil.which("qemu-system-aarch64") or str(
+    QEMU_ROOT / "bin/qemu-system-aarch64"
+)
 
-QEMU_BIN = os.environ.get(
-    "VELTRIX_QEMU",
-    "/Users/dangzihao/Veltrix-Native-tools/cellar/qemu/11.1.3/bin/qemu-system-aarch64",
-)
-EFI_CODE = os.environ.get(
-    "VELTRIX_EFI",
-    "/Users/dangzihao/Veltrix-Native-tools/cellar/qemu/11.1.3/share/qemu/edk2-aarch64-code.fd",
-)
-EFI_VARS = os.environ.get(
-    "VELTRIX_EFI_VARS",
-    "/Users/dangzihao/Veltrix-Native-tools/cellar/qemu/11.1.3/share/qemu/edk2-arm-vars.fd",
-)
+
+def firmware(variable: str, filename: str) -> str:
+    local = VOS_ROOT / "third_party" / filename
+    return os.environ.get(variable) or str(local if local.is_file() else QEMU_ROOT / "share/qemu" / filename)
+
+
+EFI_CODE = firmware("VELTRIX_EFI", "edk2-aarch64-code.fd")
+EFI_VARS = firmware("VELTRIX_EFI_VARS", "edk2-arm-vars.fd")
 
 for pkg in ("core", "genesis", "identity", "vault", "pulse", "sovereign", "treaty"):
     p = str(FED_ROOT / pkg)
@@ -215,6 +217,9 @@ class VmSession:
             except Exception:
                 self.p.kill()
                 self.p.wait()
+        for stream in (self.p.stdin, self.p.stdout):
+            if stream is not None:
+                stream.close()
 
 
 def http_req(ssl_ctx: ssl.SSLContext, base: str, method: str, path: str, body: dict | None = None, token: str | None = None) -> tuple[int, dict]:
@@ -245,10 +250,11 @@ def main() -> int:
 
     bootfs = VOS_ROOT / "target/disks/bootfs.img"
     esp_src = VOS_ROOT / "esp"
-    work = VOS_ROOT / "target/qemu-p61-e2e"
-    if work.exists():
-        shutil.rmtree(work)
-    work.mkdir(parents=True)
+    for asset in (bootfs, esp_src / "EFI/BOOT/BOOTAA64.EFI", Path(EFI_CODE), Path(EFI_VARS)):
+        if not asset.is_file():
+            print(f"Missing image or firmware: {asset}. Build the interactive guest first.", file=sys.stderr)
+            return 2
+    work = Path(tempfile.mkdtemp(prefix="qemu-p61-", dir=VOS_ROOT / "target"))
 
     results: list[tuple[str, bool, str]] = []
 
@@ -280,7 +286,7 @@ def main() -> int:
         nats_dir = tmp / "nats"
         nats_dir.mkdir()
         nats_proc = subprocess.Popen(
-            [str(NATS_BIN), "-js", "-p", str(nats_port), "-sd", str(nats_dir)],
+            [str(NATS_BIN), "-a", "127.0.0.1", "-js", "-p", str(nats_port), "-sd", str(nats_dir)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -331,9 +337,8 @@ def main() -> int:
         def start_tls_gw() -> subprocess.Popen:
             p = subprocess.Popen(
                 [str(TLS_GW_BIN), "--listen", f"127.0.0.1:{gw_port}", "--upstream", f"127.0.0.1:{port_a_edge}"],
-                stdout=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
                 stderr=subprocess.STDOUT,
-                text=True,
             )
             wait_port("127.0.0.1", gw_port)
             return p
@@ -402,6 +407,7 @@ def main() -> int:
                 "to_domain_id": "dom-peer-b",
                 "treaty_type": "communication",
                 "body": {
+                    "allowed_message_types": ["vmail.hpke"],
                     "permissions": {"dom-vos-a": ["federation.message.send"], "dom-peer-b": ["federation.message.send"]},
                     "quotas": {"max_message_rate": 5000, "max_payload_bytes": 65536},
                 },
@@ -462,7 +468,7 @@ def main() -> int:
 
         # 7. Configure svc_federation -> TLS 1.3 gateway -> live Node A
         cfg_out = vm1.cmd(f"vmail fed config 10.0.2.2 {gw_port} vos-peer.local dom-vos-a {treaty_id}")
-        check("vmail fed config verifies live TLS 1.3 gateway", "OK|TLS1.3|" in cfg_out)
+        check("vmail fed config verifies live TLS 1.3 gateway", "OK|TLS1.3|" in cfg_out, cfg_out.strip())
 
         mls_fed_out = vm1.cmd("vmail fed send-mls bob ProbeMls")
         check("vmail fed send-mls returns honest E_NOSYS", "UNAVAILABLE (err=-1)" in mls_fed_out)
@@ -472,6 +478,9 @@ def main() -> int:
         m_bind = re.search(r"BOUND\|id=([^|\s]+)\|key=([^|\s]+)\|hpke_pk=([A-Za-z0-9+/=]+)", bind_out)
         check("vmail fed bind succeeds with endpoint-owned keys", m_bind is not None, bind_out.strip())
         alice_id, alice_key_id, alice_hpke_pk = m_bind.group(1), m_bind.group(2), m_bind.group(3)
+        ready = vm1.cmd("vmail fed status")
+        check("V-Mail federated endpoint online and authenticated",
+              "online=1 bound=1 auth_ok=1" in ready, ready.strip())
 
         # Verify Node A really stores NO private key for VOS Alice (endpoint-owned Ed25519 + VOS HPKE)
         node_a_key_files = [p.name for p in (tmp / "node_a").rglob("*") if alice_id in p.name or alice_key_id in p.name]
@@ -713,6 +722,9 @@ def main() -> int:
                     proc.wait(timeout=3)
                 except Exception:
                     proc.kill()
+                    proc.wait()
+            if proc is not None and proc.stdout is not None:
+                proc.stdout.close()
         shutil.rmtree(tmp, ignore_errors=True)
         shutil.rmtree(work, ignore_errors=True)
 

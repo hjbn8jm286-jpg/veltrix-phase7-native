@@ -3,24 +3,34 @@
 //! F05 (V-SHM), F06 (V-Shell), F07 (Persistent Storage), Security Hardening,
 //! and optional 1-hour continuous stress loop (`stability_1h`).
 
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use veltrix_abi::*;
-use veltrix_nexus::{
-    grant_block_device, grant_console_authority, grant_proc_authority,
-    grant_service_authority, shm_live_counts, EXT_PROCS_SPAWNED, SHM_CREATED, SHM_RECLAIMED,
-};
-#[cfg(feature = "stability_1h")]
-use veltrix_nexus::IPC_CALLS;
+// Disk loading remains available in interactive builds. Only the automated
+// suite needs the bootstrap audit, block workers and address-space tests.
+use veltrix_nexus::{grant_console_authority, grant_service_authority};
 use veltrix_pmm::PhysAllocator;
-use veltrix_sched::{
-    kill_process, reap_dead, sleep_ms, spawn_kernel_thread, spawn_user_elf, wait_process,
-    wait_thread,
+use veltrix_sched::spawn_user_elf;
+use veltrix_virtio::{self, SECTOR_SIZE};
+#[cfg(not(feature = "interactive"))]
+use {
+    core::sync::atomic::{AtomicBool, AtomicU32},
+    veltrix_nexus::{grant_block_device, grant_proc_authority, SHM_CREATED, SHM_RECLAIMED},
+    veltrix_sched::{kill_process, spawn_kernel_thread, wait_thread},
+    veltrix_virtio::BlkError,
+    veltrix_vmm::{activate_ttbr0, kernel_ttbr0, AddressSpace, PageFlags, ASID_WRAPS},
+};
+#[cfg(any(not(feature = "interactive"), feature = "stability_1h"))]
+use {
+    core::sync::atomic::Ordering,
+    veltrix_nexus::{shm_live_counts, EXT_PROCS_SPAWNED},
+    veltrix_virtio::{BLK_READ_OPS, BLK_WRITE_OPS},
+};
+#[cfg(any(not(feature = "interactive"), not(feature = "awakening"), feature = "stability_1h"))]
+use {
+    veltrix_abi::*,
+    veltrix_sched::{reap_dead, sleep_ms, wait_process},
+    veltrix_uart,
 };
 #[cfg(feature = "stability_1h")]
-use veltrix_timer;
-use veltrix_uart;
-use veltrix_virtio::{self, BlkError, BLK_READ_OPS, BLK_WRITE_OPS, SECTOR_SIZE};
-use veltrix_vmm::{activate_ttbr0, kernel_ttbr0, AddressSpace, PageFlags, ASID_WRAPS};
+use {veltrix_nexus::IPC_CALLS, veltrix_timer};
 
 // Minimal Trusted Bootstrap TCB embedded in kernel: ONLY `svc_vfs` and `v_init`!
 // Every other Foundation program (`v_shell`, `u_ext_hello`, `u_ext_calc`, `u_ext_crash`,
@@ -31,10 +41,14 @@ pub(crate) static ELF_SVC_VFS: &[u8] =
 pub(crate) static ELF_V_INIT: &[u8] =
     include_bytes!("../../userspace/target/aarch64-unknown-none/release/v_init");
 
+#[cfg(not(feature = "interactive"))]
 static CONC_BLK_A_OK: AtomicBool = AtomicBool::new(false);
+#[cfg(not(feature = "interactive"))]
 static CONC_BLK_B_OK: AtomicBool = AtomicBool::new(false);
+#[cfg(not(feature = "interactive"))]
 static CONC_SCRATCH_LBA: AtomicU32 = AtomicU32::new(0);
 
+#[cfg(not(feature = "interactive"))]
 fn blk_worker_a(_arg: usize) {
     let base = CONC_SCRATCH_LBA.load(Ordering::Acquire) as u64;
     let mut wr = [0u8; SECTOR_SIZE];
@@ -55,6 +69,7 @@ fn blk_worker_a(_arg: usize) {
     CONC_BLK_A_OK.store(ok, Ordering::Release);
 }
 
+#[cfg(not(feature = "interactive"))]
 fn blk_worker_b(_arg: usize) {
     let base = CONC_SCRATCH_LBA.load(Ordering::Acquire) as u64 + 1;
     let mut wr = [0u8; SECTOR_SIZE];
@@ -75,6 +90,7 @@ fn blk_worker_b(_arg: usize) {
     CONC_BLK_B_OK.store(ok, Ordering::Release);
 }
 
+#[cfg(not(feature = "interactive"))]
 fn test_uefi_stack_and_ownership_audit(boot_sp: usize) -> bool {
     let code_addr = test_uefi_stack_and_ownership_audit as *const () as usize;
     let bss_addr = &CONC_SCRATCH_LBA as *const AtomicU32 as usize;
@@ -91,6 +107,7 @@ fn test_uefi_stack_and_ownership_audit(boot_sp: usize) -> bool {
     ok
 }
 
+#[cfg(not(feature = "interactive"))]
 fn test_asid_wrap_tlb_consistency() -> bool {
     reap_dead();
     let pmm_before = PhysAllocator::free_pages();
@@ -137,6 +154,7 @@ fn test_asid_wrap_tlb_consistency() -> bool {
     pass
 }
 
+#[cfg(not(feature = "interactive"))]
 fn test_f01_virtio_block() -> bool {
     let cnt = veltrix_virtio::device_count();
     if cnt < 2 {
@@ -326,12 +344,16 @@ pub(crate) fn spawn_disk_elf(
     res
 }
 
+#[cfg(not(feature = "interactive"))]
 static mut PERSISTENT_VFS_PID: u32 = 0;
+#[cfg(not(feature = "interactive"))]
 static mut PERSISTENT_INIT_PID: u32 = 0;
 
+#[cfg(not(feature = "interactive"))]
 pub fn run_foundation_suite(boot_sp: usize) -> bool {
     veltrix_uart::print("[foundation] === Foundation 0.0.5 Acceptance Suite ===\r\n");
     reap_dead();
+    #[cfg(not(feature = "stability_1h"))]
     let pmm_baseline = PhysAllocator::free_pages();
     let mut all_ok = true;
 
@@ -634,7 +656,7 @@ pub fn run_foundation_suite(boot_sp: usize) -> bool {
     all_ok
 }
 
-#[cfg(feature = "interactive")]
+#[cfg(all(feature = "interactive", not(feature = "awakening"), not(feature = "stability_1h")))]
 pub fn launch_interactive_shell() -> ! {
     veltrix_uart::print("[foundation] launching interactive V-Shell on serial console...\r\n");
     loop {
@@ -724,6 +746,7 @@ pub fn run_stability_loop() -> ! {
     }
 }
 
+#[cfg(any(not(feature = "interactive"), feature = "stability_1h"))]
 fn print_u64(v: u64) {
     if v == 0 {
         veltrix_uart::print("0");
