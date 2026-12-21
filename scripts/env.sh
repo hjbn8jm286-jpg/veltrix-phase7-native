@@ -8,7 +8,7 @@ QEMU_CANDIDATES=(
   "$HOME/Veltrix-Native-tools/cellar/qemu/11.1.3/bin/qemu-system-aarch64"
   "$HOME/Veltrix-Native-tools/opt/qemu/bin/qemu-system-aarch64"
   "$HOME/Veltrix-Native-tools/extract/qemu"/*/bin/qemu-system-aarch64
-  /Users/dangzihao/hc/qemu/*/bin/qemu-system-aarch64
+  "$HOME/hc/qemu"/*/bin/qemu-system-aarch64
   "$(command -v qemu-system-aarch64 || true)"
 )
 EFI_CANDIDATES=(
@@ -27,13 +27,11 @@ VARS_CANDIDATES=(
 resolve_first() {
   local p
   for p in "$@"; do
-    # shellcheck disable=SC2086
-    for m in $p; do
-      if [[ -x "$m" || -f "$m" ]]; then
-        echo "$m"
-        return 0
-      fi
-    done
+    # Globs were already expanded when the candidate arrays were built.
+    if [[ -f "$p" ]]; then
+      printf '%s\n' "$p"
+      return 0
+    fi
   done
   return 1
 }
